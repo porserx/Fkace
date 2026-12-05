@@ -1,0 +1,30 @@
+# 构建产物
+bin/
+obj/
+publish/
+publish2/
+publish_dir/
+dist/
+dist_dir/
+dist_console/
+
+# 打包中间产物
+payload.7z
+payload.zip
+sfx_config.txt
+
+# 签名证书私钥相关（不要提交）
+*.pfx
+*.pvk
+sign_result.txt
+
+# 实验性启动器（未采用）
+Launcher/
+
+# 日志与临时文件
+*.log
+launcher.log
+
+# IDE
+.vs/
+*.user
