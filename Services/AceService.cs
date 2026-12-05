@@ -239,28 +239,20 @@ public static class AceService
     // ================= 免 UAC 提权：计划任务 =================
     public static bool TaskExists()
     {
+        // 用 Task Scheduler COM API 直接查，避免 schtasks 子进程在部分环境误报
         try
         {
-            var psi = new ProcessStartInfo
+            var type = Type.GetTypeFromProgID("Schedule.Service");
+            if (type is null) return false;
+            dynamic svc = Activator.CreateInstance(type)!;
+            svc.Connect();
+            dynamic folder = svc.GetFolder("\\");
+            try
             {
-                FileName = "schtasks.exe",
-                Arguments = $"/query /tn \"{TaskName}\"",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            using var p = Process.Start(psi);
-            if (p is null) return false;
-            // 必须先把输出读干，否则管道满会卡住 WaitForExit
-            _ = p.StandardOutput.ReadToEnd();
-            _ = p.StandardError.ReadToEnd();
-            if (!p.WaitForExit(8000))
-            {
-                try { p.Kill(true); } catch { }
-                return false;
+                dynamic _ = folder.GetTask(TaskName);
+                return true;
             }
-            return p.ExitCode == 0;
+            catch { return false; }
         }
         catch { return false; }
     }
@@ -292,13 +284,13 @@ public static class AceService
             if (p is null) return (false, "创建任务失败");
             p.WaitForExit(30000);
 
-            // 任务注册有延迟，轮询确认
-            for (int i = 0; i < 15; i++)
-            {
-                if (TaskExists()) return (true, "已创建提权任务");
-                Thread.Sleep(300);
-            }
-            return (false, $"创建任务后仍未检测到（退出码 {p.ExitCode}）");
+            // 以退出码为准：部分环境下 schtasks /query 会误报不存在，
+            // 但 /create 返回 0 就说明建成功了
+            if (p.ExitCode != 0)
+                return (false, $"创建任务失败（退出码 {p.ExitCode}）");
+
+            TaskExists();   // 尽力确认一次，结果不影响判断
+            return (true, "已创建提权任务");
         }
         catch (Exception ex)
         {
