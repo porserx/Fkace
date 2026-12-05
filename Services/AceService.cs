@@ -40,7 +40,7 @@ public static class AceService
     public static string OpFile => Path.Combine(Path.GetTempPath(), "fkace_apply_op.txt");
 
     /// <summary>计划任务名（用于免 UAC 提权）</summary>
-    public const string TaskName = "FkaceElevated";
+    public const string TaskName = "FkaceElevatedApply";
 
     /// <summary>日志文件路径（供「关于」界面显示）</summary>
     public static string LogFilePath => LogFile;
@@ -252,7 +252,14 @@ public static class AceService
             };
             using var p = Process.Start(psi);
             if (p is null) return false;
-            p.WaitForExit(5000);
+            // 必须先把输出读干，否则管道满会卡住 WaitForExit
+            _ = p.StandardOutput.ReadToEnd();
+            _ = p.StandardError.ReadToEnd();
+            if (!p.WaitForExit(8000))
+            {
+                try { p.Kill(true); } catch { }
+                return false;
+            }
             return p.ExitCode == 0;
         }
         catch { return false; }
@@ -266,10 +273,16 @@ public static class AceService
             string exe = Environment.ProcessPath ?? "";
             if (string.IsNullOrEmpty(exe)) return (false, "无法定位自身路径");
 
+            // 用 PowerShell 执行，避免 WinUI 在任务里启动失败
+            string script = Path.Combine(AppContext.BaseDirectory, "tools", "apply.ps1");
+            if (!File.Exists(script))
+                return (false, $"找不到执行脚本: {script}");
+
+            string action = $"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"";
             var psi = new ProcessStartInfo
             {
                 FileName = "schtasks.exe",
-                Arguments = $"/create /tn \"{TaskName}\" /tr \"\\\"{exe}\\\" --apply-from-file\" " +
+                Arguments = $"/create /tn \"{TaskName}\" /tr \"{action}\" " +
                             "/sc once /st 00:00 /rl highest /f",
                 UseShellExecute = true,
                 Verb = "runas",
@@ -278,8 +291,14 @@ public static class AceService
             using var p = Process.Start(psi);
             if (p is null) return (false, "创建任务失败");
             p.WaitForExit(30000);
-            bool ok = p.ExitCode == 0 && TaskExists();
-            return (ok, ok ? "已创建提权任务" : $"创建任务失败（退出码 {p.ExitCode}）");
+
+            // 任务注册有延迟，轮询确认
+            for (int i = 0; i < 15; i++)
+            {
+                if (TaskExists()) return (true, "已创建提权任务");
+                Thread.Sleep(300);
+            }
+            return (false, $"创建任务后仍未检测到（退出码 {p.ExitCode}）");
         }
         catch (Exception ex)
         {

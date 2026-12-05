@@ -51,13 +51,15 @@
 
 写 `C:\Program Files\AntiCheatExpert` 必须有管理员权限。为了不让你每次都点 UAC：
 
-1. 首次操作 → 创建计划任务 `FkaceElevated`（`/rl highest`，仅一次）
+1. 首次操作 → 创建计划任务 `FkaceElevatedApply`（`/rl highest`，仅一次 UAC）
 2. 之后每次切换 → `schtasks /run` 静默触发，**零弹窗**
+
+任务实际执行的是 `tools/apply.ps1`（不经过 WinUI，避免任务会话里启动图形界面失败）。
 
 卸载时删掉任务即可：
 
 ```cmd
-schtasks /delete /tn FkaceElevated /f
+schtasks /delete /tn FkaceElevatedApply /f
 ```
 
 ---
