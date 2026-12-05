@@ -220,10 +220,18 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            if (Directory.Exists(AceService.InstallDir))
-                Process.Start(new ProcessStartInfo { FileName = AceService.InstallDir, UseShellExecute = true });
-            else
+            if (!Directory.Exists(AceService.InstallDir))
+            {
                 ShowMessage(false, $"目录不存在：{AceService.InstallDir}");
+                return;
+            }
+            // 用 explorer 打开，避免 Process.Start 对目录直接调用被拒
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{AceService.InstallDir}\"",
+                UseShellExecute = true
+            });
         }
         catch (Exception ex)
         {
