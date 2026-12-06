@@ -48,6 +48,16 @@ ACE 的自我防护只覆盖了内核驱动层，用户态文件是可写的：
 - ACE 更新或游戏启动时可能自动恢复原程序，属于正常现象，重新禁用即可
 - 备份文件名固定为 `ACE-Tray.exe.acebak`，请勿手动改动它
 
+## 自检
+
+想验证功能是否正常，可以跑一次自检（会自动请求管理员权限，切换一次 ACE 再恢复）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Fkace.ps1 -SelfTest
+```
+
+结果写在 `data\selftest.txt`。
+
 ## 环境
 
 - Windows 10 / 11

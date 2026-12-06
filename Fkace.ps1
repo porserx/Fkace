@@ -7,6 +7,8 @@
         启动时一次性请求管理员权限，之后所有操作都在已提权的进程内完成，不再弹任何框。
 #>
 
+param([switch]$SelfTest)
+
 $ErrorActionPreference = 'Stop'
 
 # ============ 路径 ============
@@ -31,10 +33,9 @@ $isAdmin   = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Admini
 
 if (-not $isAdmin) {
     try {
-        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @(
-            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-            '-File', ('"{0}"' -f $PSCommandPath)
-        ) | Out-Null
+        $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"{0}"' -f $PSCommandPath))
+        if ($SelfTest) { $args2 += '-SelfTest' }
+        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $args2 | Out-Null
     } catch {
         [System.Windows.Forms.MessageBox]::Show('需要管理员权限才能操作 ACE。', 'F**kace') | Out-Null
     }
@@ -129,6 +130,52 @@ function Invoke-AceOperation([bool]$disable) {
         Write-Log ('操作失败: ' + $_.Exception.Message)
         return [pscustomobject]@{ Ok = $false; Msg = $_.Exception.Message }
     }
+}
+
+# ============ 自检模式（验证真实逻辑，不启动界面）============
+if ($SelfTest) {
+    $lines = New-Object Text.StringBuilder
+    function T([string]$s) { [void]$lines.AppendLine($s); Write-Host $s }
+
+    $st0 = Get-AceStatus
+    T ("[1] 初始状态: {0}  exe={1}  bak={2}  进程={3}" -f $st0.State, $st0.ExeSize, $st0.BakSize, $st0.Running)
+
+    if ($st0.State -eq 'Enabled') {
+        $d = Invoke-AceOperation -disable $true
+        Start-Sleep -Milliseconds 800
+        $st1 = Get-AceStatus
+        T ("[2] 禁用结果: Ok={0} Msg={1}" -f $d.Ok, $d.Msg)
+        T ("[3] 禁用后状态: {0}  exe={1}  bak={2}" -f $st1.State, $st1.ExeSize, $st1.BakSize)
+
+        $e = Invoke-AceOperation -disable $false
+        Start-Sleep -Milliseconds 800
+        $st2 = Get-AceStatus
+        T ("[4] 恢复结果: Ok={0} Msg={1}" -f $e.Ok, $e.Msg)
+        T ("[5] 恢复后状态: {0}  exe={1}  bak={2}" -f $st2.State, $st2.ExeSize, $st2.BakSize)
+
+        $pass = ($st1.State -eq 'Disabled') -and ($st1.ExeSize -eq 0) -and ($st2.State -eq 'Enabled') -and ($st2.ExeSize -gt 1000000)
+        T ("[结论] " + $(if ($pass) { '✅ 全部通过' } else { '❌ 有失败项' }))
+    }
+    else {
+        T "[结论] 当前不是 Enabled 状态，跳过切换测试"
+    }
+
+    # 测试打开目录
+    try {
+        $sh = New-Object -ComObject Shell.Application
+        $sh.Explore($AceDir)
+        Start-Sleep -Milliseconds 1500
+        $wins = @($sh.Windows())
+        $hit = @($wins | Where-Object { try { $_.LocationURL -match 'AntiCheatExpert' } catch { $false } })
+        T ("[6] 打开目录: 外壳窗口 {0} 个，命中目标 {1} 个 → {2}" -f $wins.Count, $hit.Count, $(if ($hit.Count -gt 0) { '✅ 成功' } else { '❌ 失败' }))
+        $hit | ForEach-Object { try { $_.Quit() } catch { } }
+    } catch {
+        T ("[6] 打开目录失败: " + $_.Exception.Message)
+    }
+
+    $outFile = Join-Path $DataDir 'selftest.txt'
+    [IO.File]::WriteAllText($outFile, $lines.ToString(), (New-Object Text.UTF8Encoding $false))
+    exit
 }
 
 # ============ 界面 ============
