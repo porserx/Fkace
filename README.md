@@ -1,106 +1,65 @@
-# F\*\*kace
+# F**kace
 
-> 一个用来开关 **AntiCheatExpert（ACE 反作弊）** 的小工具。
-> 作者：**pORSERX**
+AntiCheatExpert（ACE）开关工具。
 
----
+把 `ACE-Tray.exe` 换成空白文件即可关掉 ACE 的托盘与 UI 层，随时一键恢复。
+原文件全程只是改名存放，不会被删除。
 
-## 这是什么
+## 特点
 
-腾讯的 ACE 反作弊组件会常驻后台（`ACE-Tray.exe`），带来一些用户不想要的副作用。
-
-**F\*\*kace** 通过把 `ACE-Tray.exe` 替换成 0 字节的同名文件来关掉它，随时可以一键恢复原程序。
-
-- **关**：结束进程 → 原文件改名为 `ACE-Tray.exe.acebak` → 创建 0 字节占位文件
-- **开**：删掉占位文件 → 把 `.acebak` 改回原名
-
-**原文件全程没有被删除或修改，只是改名存放。**
-
----
-
-## 界面
-
-- **WinUI 3**（Fluent Design + Mica 背景）
-- 状态卡片：绿色=正常 / 橙色=已禁用 / 红色=异常
-- 一键切换，带确认提示
-- 操作日志（同时写入 `%ProgramData%\Fkace\log.txt`）
-
----
+- **启动时只请求一次管理员权限**，之后所有操作都在已提权的进程内完成，切换不再弹任何框
+- 主程序全程只做「改名 ↔ 还原」，不改内容、不删文件
+- WPF 界面，深浅一致，带操作日志
+- 纯 PowerShell 脚本，不需要安装任何运行时
 
 ## 使用
 
-1. 运行 `Fkace.exe`
-2. 看状态卡片确认当前状态
-3. 打开「禁用 ACE」开关 → 点「应用更改」
-4. 要恢复就关掉开关 → 点「应用更改」
+双击 `Fkace.bat`，会请求一次管理员权限，然后出现界面：
 
-**权限**：程序平时以普通权限运行。**第一次**点「应用更改」时会请求一次管理员权限，用来创建一个名为 `FkaceElevated` 的计划任务；**之后所有切换都由这个任务静默完成，不再弹任何窗口。**
+| 操作 | 说明 |
+| --- | --- |
+| 开关 | 拨到「开」= 禁用 ACE；拨到「关」= 恢复 |
+| 应用更改 | 执行当前开关对应的操作 |
+| 刷新状态 | 重新读取 ACE 文件与进程状态 |
+| 打开目录 | 打开 `C:\Program Files\AntiCheatExpert` |
+| 关于 | 说明与日志路径 |
 
----
+## 文件
 
-## 技术栈
-
-| 组件 | 版本 |
-|---|---|
-| .NET | 9.0 |
-| Windows App SDK | 1.7 |
-| UI 框架 | WinUI 3 |
-| 目标系统 | Windows 10 1809+ / Windows 11 |
-
-### 关于提权
-
-写 `C:\Program Files\AntiCheatExpert` 必须有管理员权限。为了不让你每次都点 UAC：
-
-1. 首次操作 → 创建计划任务 `FkaceElevatedApply`（`/rl highest`，仅一次 UAC）
-2. 之后每次切换 → `schtasks /run` 静默触发，**零弹窗**
-
-任务实际执行的是 `tools/apply.ps1`（不经过 WinUI，避免任务会话里启动图形界面失败）。
-
-卸载时删掉任务即可：
-
-```cmd
-schtasks /delete /tn FkaceElevatedApply /f
+```
+Fkace.bat      启动器（双击这个）
+Fkace.ps1      主程序（PowerShell + WPF）
+data\log.txt   运行日志（首次运行后生成）
 ```
 
----
+## 原理
 
-## 自行构建
+ACE 的自我防护只覆盖了内核驱动层，用户态文件是可写的：
 
-```bash
-git clone https://github.com/porserx/Fkace.git
-cd Fkace
+1. 结束 `ACE-Tray.exe` 进程
+2. 把 `ACE-Tray.exe` 改名为 `ACE-Tray.exe.acebak`
+3. 新建一个 0 字节的 `ACE-Tray.exe`
 
-# 需要 .NET 9 SDK
-dotnet publish -c Release -r win-x64 -p:Platform=x64 ^
-  -p:PublishSingleFile=false ^
-  -p:WindowsAppSDKSelfContained=true ^
-  -p:SelfContained=true ^
-  -o publish
-```
+恢复时把第 2、3 步倒过来即可。
 
-产物在 `publish/` 目录，**必须整个文件夹一起使用**（WinUI 3 依赖同目录的 DLL）。
+## 注意事项
 
----
+- 只处理 `ACE-Tray.exe`。内核驱动 `ACE-BOOT.sys` 仍会随系统加载
+- ACE 更新或游戏启动时可能自动恢复原程序，属于正常现象，重新禁用即可
+- 备份文件名固定为 `ACE-Tray.exe.acebak`，请勿手动改动它
 
-## 已知限制
+## 环境
 
-1. **只处理 `ACE-Tray.exe`** —— 内核驱动 `ACE-BOOT.sys` 仍会随系统加载，不会被这个工具影响。
-2. **ACE 可能自己装回来** —— 启动需要 ACE 的游戏时，游戏启动器可能检测并自动修复，工具的「刷新状态」会显示回正常。
-3. **备份文件别删** —— `C:\Program Files\AntiCheatExpert\ACE-Tray.exe.acebak` 就是原程序，删了只能重装 ACE。
-4. **不做单文件 exe** —— WinUI 3 不支持 `PublishSingleFile`，自解压方案在装有安全软件的机器上会被拦截。
+- Windows 10 / 11
+- 需要 .NET Framework 4.8（系统自带）
+- 以管理员身份运行
 
----
+## 作者
 
-## 免责声明
+pORSERX
 
-**仅供个人在自己拥有管理权限的电脑上使用。**
+## 更新记录
 
-使用前请确认：**关闭 ACE 后不要进入需要 ACE 保护的游戏**——那属于破坏公平竞技环境，后果自负。
-
-作者不对任何账号封禁、系统损坏或数据丢失负责。
-
----
-
-## License
-
-MIT
+- **v3.0** — 回到纯 PowerShell 直接操作方案，套 WPF 界面；启动时一次性提权，切换不再弹 UAC
+- v2.0 — WPF 单文件版（废弃：提权后子进程被环境限制，无法写文件）
+- v1.0 — WinUI 3 版本（废弃：体积 172MB，无法打包成单文件）
